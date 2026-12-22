@@ -179,9 +179,11 @@ class SimpleAiProvider:
             return [item['name'] for item in self._models]
 
     #openai的chat接口
-    def _openai_chat(self, message, path='v1/chat/completions'):
+    def _openai_chat(self, message, path='v1/chat/completions', extra_headers=None):
         url = self.build_api_url(self.apiHost, default_path=path, model=self.model)
         headers = {'Authorization': f'Bearer {self.apiKey}', 'api-key': self.apiKey, 'Content-Type': 'application/json'}
+        if extra_headers:
+            headers.update(extra_headers)
         if isinstance(message, str):
             msg = [{"role": "user", "content": message}]
         elif self.singleTurn and (len(message) > 1): #将多轮对话手动拼接为单一轮对话
@@ -274,7 +276,8 @@ class SimpleAiProvider:
     
     #perplexity的chat接口
     def _perplexity_chat(self, message):
-        return self._openai_chat(message, path='chat/completions')
+        extra_headers = {'X-Pplx-Integration': 'kindleear'} if 'api.perplexity.ai' in (self.apiHost or '').lower() else None
+        return self._openai_chat(message, path='chat/completions', extra_headers=extra_headers)
 
     #通义千问
     def _alibaba_chat(self, message):
