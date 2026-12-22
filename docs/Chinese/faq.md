@@ -89,6 +89,14 @@ needs_subscription = True
 
 
 
+## 直接下载推送的 EPUB 发信成功，但 Amazon 退信 E999 或文字乱码？
+通过电子书直链直接下载转发 `.epub` 文件时（例如发送链接到 `book@domain` 或使用 `url2book` 的 `action=download`），KindleEar 会原样转发文件字节，不会重新打包。即使邮件服务商发信成功，有缺陷的源 EPUB 仍可能在 Amazon Send to Kindle 侧出问题：   
+1. **收到 E999 退信（Send to Kindle Internal Error）**：常见原因是 EPUB 的 `<spine>` 引用了压缩包中实际缺失的章节文件。   
+2. **正常送达无报错，但重音字母或弯引号显示为替换字符（&#xFFFD;）**：通常是章节声明为 UTF-8（或未声明编码默认按 UTF-8 解析），但实际字节为 Windows-1252 等非 UTF-8 编码。   
+遇到此类问题时，可先检查源 EPUB 文件，或使用 Calibre 将其重新转换为 EPUB 后再推送。   
+
+
+
 ## 书籍翻译功能在哪里，如何使用？
 KindleEar移植了calibre的"Ebook Translator"插件，在抓取外语新闻时可以一并翻译，方便学习外语同时也可以有更广的新闻信息来源。    
 数据翻译器默认禁用，需要逐个Recipe打开，每个Recipe可以有不同的设置。    

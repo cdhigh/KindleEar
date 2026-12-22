@@ -94,6 +94,14 @@ Each send mail service provider has limitations on the size of individual emails
 
 
 
+## Direct-downloaded EPUB succeeded in sending, but Amazon returned E999 or the text looks garbled?
+When downloading and forwarding an existing `.epub` link directly (e.g., via `book@domain` or `url2book` with `action=download`), KindleEar forwards the original file bytes as-is without rebuilding it. Even if SMTP delivery succeeds, Amazon's Send to Kindle pipeline can still reject or misrender defective EPUB files:  
+1. **E999 rejection ("Send to Kindle Internal Error")**: Often caused by a chapter referenced in the EPUB `<spine>` that is missing from the `.epub` ZIP archive.  
+2. **Delivered without error, but accented letters or curly quotes display as replacement characters (&#xFFFD;)**: Usually caused by a chapter declared as UTF-8 (or omitting an encoding declaration) that actually contains non-UTF-8 bytes such as Windows-1252.  
+To fix either issue, inspect the source EPUB or re-convert it (EPUB to EPUB) with Calibre before sending.    
+
+
+
 ## Where is the book translation function and how do I use it?
 KindleEar has ported the "Ebook Translator" plugin from calibre, which can translate foreign language news while fetching, making it convenient to learn foreign languages and also have a wider range of news sources.  
 The feature translation is disabled by default and needs to be enabled for each Recipe individually, with each Recipe having different settings.   
