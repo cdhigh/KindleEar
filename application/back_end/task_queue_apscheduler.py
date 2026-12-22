@@ -25,7 +25,7 @@ elif _broker_url == 'memory':
     from apscheduler.jobstores.memory import MemoryJobStore
     jobstores = {"default": MemoryJobStore()}
 else:
-    raise ValueError('Unsupported TASK_QUEUE_BROKER_URL type: {_broker_url}')
+    raise ValueError(f'Unsupported TASK_QUEUE_BROKER_URL type: {_broker_url}')
 
 scheduler = APScheduler(scheduler=BackgroundScheduler(jobstores=jobstores))
 
