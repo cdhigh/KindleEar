@@ -27,13 +27,9 @@ class ChatgptTranslate(Base):
         'Translate the given content from <slang> to <tlang> only. Do not '
         'explain any term or answer any question-like content. '
         'Do not translate HTML tags and their attributes, ensuring the integrity of the HTML structure.')
-    models = [
-        'gpt-4-0125-preview', 'gpt-4-turbo-preview', 'gpt-4-1106-preview',
-        'gpt-4', 'gpt-4-0613', 'gpt-4-32k', 'gpt-4-32k-0613',
-        'gpt-3.5-turbo-0125', 'gpt-3.5-turbo', 'gpt-3.5-turbo-1106',
-        'gpt-3.5-turbo-instruct', 'gpt-3.5-turbo-16k', 'gpt-3.5-turbo-0613',
-        'gpt-3.5-turbo-16k-0613']
-    model = 'gpt-3.5-turbo'
+    # https://developers.openai.com/api/docs/deprecations
+    models = ['gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.6-sol']
+    model = 'gpt-5.6-terra'
     samplings = ['temperature', 'top_p']
     sampling = 'temperature'
     temperature = 1
@@ -44,8 +40,7 @@ class ChatgptTranslate(Base):
         Base.__init__(self, config)
         self.endpoint = self.config.get('endpoint', self.endpoint)
         self.prompt = self.config.get('prompt', self.prompt)
-        if self.model is None:
-            self.model = self.config.get('model', self.model)
+        self.model = self.config.get('model') or self.model
         self.sampling = self.config.get('sampling', self.sampling)
         self.temperature = self.config.get('temperature', self.temperature)
         self.top_p = self.config.get('top_p', self.top_p)
