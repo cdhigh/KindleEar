@@ -10,7 +10,7 @@ from ..ke_utils import str_to_bool, str_to_int
 from ..base_handler import *
 from ..back_end.db_models import *
 from ..lib.recipe_helper import GetBuiltinRecipeInfo
-from ebook_translator import get_trans_engines, HtmlTranslator
+from ebook_translator import get_trans_engines, normalize_translator_params, HtmlTranslator
 from ebook_tts import get_tts_engines, HtmlAudiolator
 from ebook_summarizer import get_summarizer_engines, HtmlSummarizer
 
@@ -54,6 +54,7 @@ def BookTranslatorRoute(recipeType, recipe, user, recipeId):
         tips = _('This recipe has not been subscribed to yet.')
         params = {}
 
+    params = normalize_translator_params(params)
     engines = json.dumps(get_trans_engines(), separators=(',', ':'))
     return render_template('book_translator.html', tab="my", tips=tips, params=params, title=recipe.title,
         recipeId=recipeId, engines=engines, famous=secrets.choice(famous_quotes))
@@ -66,27 +67,33 @@ def BookTranslatorPost(recipeType, recipe, user, recipeId):
     #构建配置参数
     form = request.form
     engineName = form.get('engine', '')
-    apiHost = form.get('api_host', '')
+    apiHost = form.get('api_host', '').strip()
     apiHost = f'https://{apiHost}' if apiHost and not apiHost.startswith('http') else apiHost
-    apiKeys = form.get('api_keys', '')
-    apiKeys = apiKeys.split('\n') if apiKeys else []
+    apiKey = form.get('api_key', '').strip()
+    model = form.get('model', '').strip()
+    if model == '__custom__':
+        model = form.get('custom_model', '').strip()
     origStyle = form.get('orig_style', '').replace('{', '').replace('}', '').replace('\n', '')
     transStyle = form.get('trans_style', '').replace('{', '').replace('}', '').replace('\n', '')
     params = {'enable': str_to_bool(form.get('enable', '')), 'engine': engineName,
-        'api_host': apiHost, 'api_keys': apiKeys, 'src_lang': form.get('src_lang', ''), 
-        'dst_lang': form.get('dst_lang', 'en'), 'position': form.get('position', 'below'),
+        'model': model, 'api_host': apiHost, 'api_key': apiKey,
+        'src_lang': form.get('src_lang', ''), 'dst_lang': form.get('dst_lang', 'en'),
+        'position': form.get('position', 'below'),
         'orig_style': origStyle, 'trans_style': transStyle}
 
     engines = get_trans_engines()
     engine = engines.get(engineName, None)
+    if not (engine and engine.get('is_ai')):
+        params['model'] = ''
     if engine and engine.get('need_api_key'):
-        if not apiKeys:
+        if not apiKey:
             tips = _('The api key is required.')
             return render_template('book_translator.html', tab="my", tips=tips, params=params, title=recipe.title,
                 recipeId=recipeId, engines=json.dumps(engines, separators=(',', ':')),
                 famous=secrets.choice(famous_quotes))
     else:
         params['api_host'] = ''
+        params['api_key'] = ''
 
     tips = _("Settings Saved!")
     apply_all = str_to_bool(form.get('apply_all', ''))

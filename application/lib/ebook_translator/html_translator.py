@@ -8,12 +8,31 @@ from application.ke_utils import loc_exc_pos
 
 DEBUG_SPLITED_TRANS_SOUP = False #是否保存分割后的soup，用于调试优化
 
+#兼容旧版保存的 translator 参数（旧AI引擎名称、api_keys列表）
+def normalize_translator_params(params: dict):
+    normalized = dict(params or {})
+    engine = normalized.get('engine', '')
+    if engine in LEGACY_ENGINE_MAP:
+        normalized['engine'] = LEGACY_ENGINE_MAP[engine]
+    if not normalized.get('api_key'):
+        old_keys = normalized.get('api_keys')
+        if isinstance(old_keys, list):
+            normalized['api_key'] = next((str(k).strip() for k in old_keys if k and str(k).strip()), '')
+        elif isinstance(old_keys, str):
+            normalized['api_key'] = old_keys.strip()
+        else:
+            normalized.setdefault('api_key', '')
+    normalized.setdefault('model', '')
+    return normalized
+
 #生成一个当前所有支持的翻译引擎的字典，在网页内使用
 def get_trans_engines():
     info = {}
-    for engine in builtin_translate_engines:
-        info[engine.name] = {'alias': engine.alias, 'need_api_key': engine.need_api_key, 
+    for engine in get_builtin_translate_engines():
+        info[engine.name] = {'alias': engine.alias, 'is_ai': engine.is_ai,
+            'need_api_key': engine.need_api_key,
             'default_api_host': engine.default_api_host, 'api_key_hint': engine.api_key_hint,
+            'models': list(engine.models) if engine.models else [],
             'source': engine.lang_codes.get('source', {}),
             'target': engine.lang_codes.get('target', {}),}
     return info
@@ -30,21 +49,128 @@ class HtmlTranslator:
     def __init__(self, params: dict, thread_num: int=1):
         #params.setdefault('stream', False)
         self.thread_num = thread_num
-        self.params = params
+        self.params = normalize_translator_params(params)
         self.engineName = self.params.get('engine')
         self.src = self.params.get('src_lang', '')
         self.dst = self.params.get('dst_lang', 'en')
-        self.translator = self.create_engine(self.engineName, params)
+        self.translator = self.create_engine(self.engineName, self.params)
         self.translator.set_source_code(self.src)
         self.translator.set_target_code(self.dst)
         
     def create_engine(self, name, params):
-        engines = {engine.name: engine for engine in builtin_translate_engines}
+        engines = {engine.name: engine for engine in get_builtin_translate_engines()}
         if name in engines:
             engine_class = engines.get(name)
         else:
             engine_class = GoogleFreeTranslate
         return engine_class(params)
+
+    def _sleep_interval(self):
+        if self.translator.request_interval > 0.01:
+            time.sleep(self.translator.request_interval)
+
+    #按数量和字符预算将待翻译文本切片为批次
+    #items: [(key, text), ...]
+    def _iter_batches(self, items):
+        max_items = max(int(getattr(self.translator, 'batch_max_items', 1) or 1), 1)
+        max_chars = max(int(getattr(self.translator, 'batch_max_chars', 3000) or 3000), 500)
+        batch = []
+        chars = 0
+        for item in items:
+            t_len = len(item[1])
+            if batch and (len(batch) >= max_items or (chars + t_len) > max_chars):
+                yield batch
+                batch = []
+                chars = 0
+            batch.append(item)
+            chars += t_len
+        if batch:
+            yield batch
+
+    #执行批量翻译 + 局部缺失单段补救 + 连续失败自适应熔断
+    #items: [(key, text), ...]
+    #返回: (translated_map: {key: translated_str}, error_map: {key: error_str})
+    def _translate_items_with_batch(self, items, title='', history=None, state=None, sleep_after_last=False):
+        if history is None:
+            history = []
+        if state is None:
+            state = {'batch_failures': 0}
+
+        translated_map = {}
+        error_map = {}
+        batches = list(self._iter_batches(items))
+        total_batches = len(batches)
+
+        def _make_context():
+            return {'title': title, 'history': history[-3:]}
+
+        def _fallback_single(key, text, need_sleep):
+            trans = ''
+            err = ''
+            try:
+                trans = self.translator.translate_with_context(text, context=_make_context())
+            except Exception:
+                err = loc_exc_pos('translate single fallback failed')
+                default_log.warning(err)
+            if trans:
+                translated_map[key] = trans
+                history.append((text, trans))
+                if len(history) > 3:
+                    del history[:-3]
+            elif err:
+                error_map[key] = err
+            if need_sleep:
+                self._sleep_interval()
+
+        for b_idx, batch in enumerate(batches):
+            is_last_batch = (b_idx == total_batches - 1)
+            use_batch = (
+                self.translator.supports_batch
+                and len(batch) > 1
+                and state['batch_failures'] < 2
+            )
+            if not use_batch:
+                for i, (key, text) in enumerate(batch):
+                    is_very_last = is_last_batch and (i == len(batch) - 1)
+                    _fallback_single(key, text, need_sleep=(sleep_after_last or not is_very_last))
+                continue
+
+            batch_texts = [t for _, t in batch]
+            batch_res = {}
+            batch_err = ''
+            try:
+                batch_res = self.translator.translate_batch(batch_texts, context=_make_context()) or {}
+            except Exception:
+                batch_err = loc_exc_pos('translate_batch failed')
+                default_log.warning(batch_err)
+
+            if not batch_res:
+                state['batch_failures'] += 1
+            else:
+                state['batch_failures'] = 0
+
+            missing = []
+            for i, (key, text) in enumerate(batch):
+                trans = batch_res.get(i, '')
+                if trans:
+                    translated_map[key] = trans
+                    history.append((text, trans))
+                    if len(history) > 3:
+                        del history[:-3]
+                else:
+                    missing.append((key, text))
+
+            if missing or sleep_after_last or not is_last_batch:
+                self._sleep_interval()
+
+            # 仅对批次中缺失/解析失败的条目执行单段补救，保留已成功结果
+            for m_idx, (key, text) in enumerate(missing):
+                is_very_last = is_last_batch and (m_idx == len(missing) - 1)
+                _fallback_single(key, text, need_sleep=(sleep_after_last or not is_very_last))
+                if key not in translated_map and key not in error_map and batch_err:
+                    error_map[key] = batch_err
+
+        return translated_map, error_map
 
     #翻译文本
     #data: 文本/字典/列表 {'text': text, ...}, [{},{}]
@@ -59,9 +185,24 @@ class HtmlTranslator:
             data = [{'text': str(data)},]
             retList = False
 
-        count = len(data)
+        if self.translator.supports_batch and len(data) > 1:
+            valid_items = []
+            for idx, item in enumerate(data):
+                item['error'] = ''
+                item['translated'] = ''
+                if item.get('text'):
+                    valid_items.append((idx, item['text']))
+                else:
+                    item['error'] = _('The input text is empty')
+            if valid_items:
+                trans_map, err_map = self._translate_items_with_batch(valid_items, sleep_after_last=True)
+                for idx, _text in valid_items:
+                    data[idx]['translated'] = trans_map.get(idx, '')
+                    if not data[idx]['translated'] and idx in err_map:
+                        data[idx]['error'] = err_map[idx]
+            return data
+
         ret = []
-        interval = self.translator.request_interval
         for idx, item in enumerate(data, 1):
             text = item['text']
             item['error'] = ''
@@ -76,10 +217,8 @@ class HtmlTranslator:
             else:
                 item['error'] = _('The input text is empty')
             ret.append(item)
-            #if (idx < count) and (interval > 0.01):
             #最后一个请求还是需要延时，否则下一篇文章的首次请求可能失败
-            if interval > 0.01:
-                time.sleep(interval)
+            self._sleep_interval()
 
         if retList:
             return ret
@@ -87,6 +226,17 @@ class HtmlTranslator:
             return ret[0]
         else:
             return {'error': 'unknown error', 'translated': '', 'text': ''}
+
+    #提取文章标题作为翻译上下文
+    @staticmethod
+    def _extract_soup_title(soup):
+        for name in ('title', 'h1'):
+            tag = soup.find(name)
+            if tag:
+                txt = tag.get_text(' ', strip=True)
+                if txt:
+                    return txt
+        return ''
 
     #翻译BeautifulSoup实例，直接在soup上修改
     #返回 (translated num, failed num)
@@ -96,12 +246,44 @@ class HtmlTranslator:
         elements = self.extract_soup_text(soup)
         count = len(elements)
         self.debugSave(soup, elements)
-        for idx, (tag, text, needTrans) in enumerate(elements, 1):
+
+        if DEBUG_SPLITED_TRANS_SOUP or not self.translator.supports_batch:
+            for idx, (tag, text, needTrans) in enumerate(elements, 1):
+                try:
+                    if needTrans and not DEBUG_SPLITED_TRANS_SOUP:
+                        trans = self.translator.translate(text)
+                    else:
+                        trans = text
+                    if trans:
+                        self.add_translation_soup(soup, tag, trans, self.dst)
+                        success += 1
+                    else:
+                        failed += 1
+                except:
+                    default_log.warning(loc_exc_pos('translate_soup failed'))
+                    failed += 1
+                if idx < count:
+                    self._sleep_interval()
+            return (success, failed)
+
+        article_title = self._extract_soup_title(soup)
+        history = []
+        state = {'batch_failures': 0}
+
+        trans_items = []
+        for idx, (tag, text, needTrans) in enumerate(elements):
+            if needTrans:
+                trans_items.append((idx, text))
+
+        trans_map = {}
+        if trans_items:
+            trans_map, _err_map = self._translate_items_with_batch(
+                trans_items, title=article_title, history=history, state=state, sleep_after_last=False
+            )
+
+        for idx, (tag, text, needTrans) in enumerate(elements):
             try:
-                if needTrans and not DEBUG_SPLITED_TRANS_SOUP:
-                    trans = self.translator.translate(text)
-                else:
-                    trans = text
+                trans = trans_map.get(idx, '') if needTrans else text
                 if trans:
                     self.add_translation_soup(soup, tag, trans, self.dst)
                     success += 1
@@ -110,8 +292,6 @@ class HtmlTranslator:
             except:
                 default_log.warning(loc_exc_pos('translate_soup failed'))
                 failed += 1
-            if (idx < count) and (self.translator.request_interval > 0.01):
-                time.sleep(self.translator.request_interval)
         return (success, failed)
 
     #提取soup包含文本的节点，返回一个列表 [(tag, text),...]
@@ -192,6 +372,7 @@ class HtmlTranslator:
         position = self.params.get('position', 'below')
         origStyle = self.params.get('orig_style', '')
         transStyle = self.params.get('trans_style', '')
+        trans = normalize_ai_html_tags(trans)
         trans = trans.replace('&lt;', '<').replace('&gt;', '>').replace('< /', '</')
 
         #内嵌函数，将一个纯文本包裹在一个html标签中，返回新标签对象

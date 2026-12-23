@@ -2,10 +2,12 @@
 {% block titleTag -%}
 <title>{{_("Bilingual Translator")}} - KindleEar</title>
 {% endblock -%}
+{% set engine_name = params.get('engine', '') %}
+{% set model = params.get('model', '') %}
 {% set src_lang = params.get('src_lang', '') %}
 {% set dst_lang = params.get('dst_lang', '') %}
 {% set api_host = params.get('api_host', '') %}
-{% set api_keys = params.get('api_keys', [])|join('\n') %}
+{% set api_key = params.get('api_key', '') %}
 {% set position = params.get('position', '') %}
 {% block content -%}
 <div class="main">
@@ -24,17 +26,27 @@
       </div>
       <div class="pure-control-group">
         <label>{{_("Engine")}}</label>
-        <select class="pure-u-1 pure-u-sm-1-2" name="engine" id="translator_engine" onchange="TranslatorEngineFieldChanged('{{src_lang}}', '{{dst_lang}}')">
+        <select class="pure-u-1 pure-u-sm-1-2" name="engine" id="translator_engine" onchange="TranslatorEngineFieldChanged()">
           <!-- 由脚本填充 -->
         </select>
       </div>
+      <div class="pure-control-group" id="translator_model_div" style="display:none;">
+        <label>{{_("Model")}}</label>
+        <select class="pure-u-1 pure-u-sm-1-2" name="model" id="translator_model" onchange="TranslatorModelFieldChanged()">
+          <!-- 由脚本填充 -->
+        </select>
+      </div>
+      <div class="pure-control-group" id="translator_custom_model_div" style="display:none;">
+        <label>{{_("Custom model")}}</label>
+        <input type="text" name="custom_model" id="translator_custom_model" value="{{model}}" placeholder="{{_('e.g. deepseek-chat')}}" class="pure-u-1 pure-u-sm-1-2" />
+      </div>
       <div class="pure-control-group" id="translator_api_host">
-        <label> {{_("Api Host")}}</label>
-        <input type="text" name="api_host" id="api_host_input" value="{{api_host}}" class="pure-u-1 pure-u-sm-1-2" />
+        <label class="tooltip" data-msg="{{_('Host or full endpoint URL. Placeholders available: {model}')}}">{{_("Endpoint")}}</label>
+        <input type="text" name="api_host" id="api_host_input" value="{{api_host}}" placeholder="{{_('Leave empty to use default')}}" class="pure-u-1 pure-u-sm-1-2" />
       </div>
       <div class="pure-control-group" id="translator_api_key">
         <label> {{_("Api Key")}}</label>
-        <textarea name="api_keys" id="api_keys_textarea" placeholder="{{_('One key per line')}}" class="pure-u-1 pure-u-sm-1-2" >{{api_keys}}</textarea>
+        <input type="text" name="api_key" id="api_key_input" value="{{api_key}}" class="pure-u-1 pure-u-sm-1-2" />
       </div>
       <div class="pure-control-group">
         <label>{{_("Source language")}}</label>
@@ -103,10 +115,11 @@
 {% block js -%}
 <script type="text/javascript">
 var g_trans_engines = {{engines|safe}};
+var g_custom_model_text = "{{_('[Custom...]')}}";
 
 $(document).ready(function() {
-  PopulateTranslatorFields("{{params['engine']}}");
-  TranslatorEngineFieldChanged('{{src_lang}}', '{{dst_lang}}');
+  PopulateTranslatorFields({{engine_name|tojson}});
+  TranslatorEngineFieldChanged({{src_lang|tojson}}, {{dst_lang|tojson}}, {{model|tojson}});
 });
 </script>
 {% endblock -%}

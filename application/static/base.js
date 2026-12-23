@@ -1430,20 +1430,59 @@ function PopulateTranslatorFields(currEngineName) {
   }
 }
 
-//选择一个翻译引擎后显示或隐藏ApiKey文本框，语种列表也同步更新
-//src_lang/dst_lang: 当前recipe的语种代码
-function TranslatorEngineFieldChanged(src_lang, dst_lang) {
-  //显示或隐藏ApiHost/ApiKey文本框
+//选择一个翻译引擎后显示或隐藏Model/ApiHost/ApiKey文本框，语种列表也同步更新
+//src_lang/dst_lang: 当前recipe的语种代码（未传时保留当前选择）
+//model: 当前recipe的model名字（仅AI引擎有效）
+function TranslatorEngineFieldChanged(src_lang, dst_lang, model) {
+  if (typeof src_lang === 'undefined') {
+    src_lang = $('#translator_src_lang').val() || '';
+  }
+  if (typeof dst_lang === 'undefined') {
+    dst_lang = $('#translator_dst_lang').val() || '';
+  }
+
   var engineName = $('#translator_engine').val();
   var engine = g_trans_engines[engineName];
+
+  //显示或隐藏Model下拉框（仅AI引擎）
+  var modelSel = $('#translator_model');
+  modelSel.empty();
+  if (engine && engine.is_ai) {
+    var models = engine.models || [];
+    var hasModelSelected = false;
+    for (const item of models) {
+      var mName = (typeof item === 'string') ? item : item.name;
+      var selected = (mName == model) ? 'selected="selected"' : '';
+      if (selected) {
+        hasModelSelected = true;
+      }
+      modelSel.append($('<option value="{0}" {1}>{0}</option>'.format(mName, selected)));
+    }
+    var customSelected = (!hasModelSelected && model) ? 'selected="selected"' : '';
+    var customLabel = (typeof g_custom_model_text !== 'undefined') ? g_custom_model_text : '[Custom...]';
+    modelSel.append($('<option value="__custom__" {0}>{1}</option>'.format(customSelected, customLabel)));
+    $('#translator_model_div').show();
+    if (!hasModelSelected && model) {
+      $('#translator_custom_model').val(model);
+      $('#translator_custom_model_div').show();
+    } else {
+      $('#translator_custom_model').val('');
+      $('#translator_custom_model_div').hide();
+    }
+  } else {
+    $('#translator_model_div').hide();
+    $('#translator_custom_model_div').hide();
+  }
+
+  //显示或隐藏ApiHost/ApiKey文本框
   if (!engine || engine.need_api_key) {
-    $('#api_host_input').attr('placeholder', engine.default_api_host);
-    $('#api_keys_textarea').attr('placeholder', engine.api_key_hint);
-    $('#api_keys_textarea').prop("required", true);
+    $('#api_host_input').attr('placeholder', (engine && engine.default_api_host) ? engine.default_api_host : '');
+    $('#api_key_input').attr('placeholder', (engine && engine.api_key_hint) ? engine.api_key_hint : '');
+    $('#api_key_input').prop("required", true);
     $('#translator_api_host').show();
     $('#translator_api_key').show();
   } else {
-    $('#api_keys_textarea').prop("required", false);
+    $('#api_key_input').prop("required", false);
     $('#translator_api_host').hide();
     $('#translator_api_key').hide();
   }
@@ -1454,7 +1493,7 @@ function TranslatorEngineFieldChanged(src_lang, dst_lang) {
   src.empty();
   src.append($('<option value="">Auto detect</option>'));
   dst.empty();
-  var source = engine['source'] || {};
+  var source = (engine && engine['source']) || {};
   var hasSelected = false;
   for (var name in source) {
     var code = source[name];
@@ -1470,7 +1509,7 @@ function TranslatorEngineFieldChanged(src_lang, dst_lang) {
   }
 
   //目标语种
-  var target = engine['target'] || {};
+  var target = (engine && engine['target']) || {};
   hasSelected = false;
   var enVal = '';
   for (var name in target) {
@@ -1487,6 +1526,16 @@ function TranslatorEngineFieldChanged(src_lang, dst_lang) {
   }
   if (!hasSelected) { //如果没有匹配的语种，默认选择英语
     dst.val(enVal);
+  }
+}
+
+//选择Model下拉框时的联动
+function TranslatorModelFieldChanged() {
+  if ($('#translator_model').val() === '__custom__') {
+    $('#translator_custom_model_div').show();
+    $('#translator_custom_model').focus();
+  } else {
+    $('#translator_custom_model_div').hide();
   }
 }
 

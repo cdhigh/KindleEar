@@ -11,50 +11,64 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from urlopener import UrlOpener
 
 #支持的AI服务商列表，models里面的第一项请设置为默认要使用的model
-#rpm(requests per minute)与context(上下文分段预算)设置偏向保守，以降低超时和429错误，提高摘要成功率
-#只收录纯文本生成与对话模型
+#rpm(requests per minute)与context(上下文分段预算)设置偏向保守，以降低超时和429错误，提高摘要与翻译成功率
+#只收录当前官方在役的文本生成与对话模型（2026-12核对）
 #{'name': '', 'rpm': , 'context': },
 AI_LIST = {
     'google': {'host': 'https://generativelanguage.googleapis.com', 'models': [
-        {'name': 'gemini-3.8-flash', 'rpm': 15, 'context': 64000},
-        {'name': 'gemini-3.5-flash-lite', 'rpm': 30, 'context': 64000},
-        {'name': 'gemini-3.1-pro', 'rpm': 5, 'context': 64000},],},
+        {'name': 'gemini-4-hydrogen', 'rpm': 15, 'context': 128000},
+        {'name': 'gemini-helium', 'rpm': 20, 'context': 128000},
+        {'name': 'gemini-4-neon', 'rpm': 10, 'context': 128000},
+        {'name': 'gemini-4-carbon', 'rpm': 5, 'context': 128000},
+        {'name': 'gemini-3.8-flash', 'rpm': 15, 'context': 128000},
+        {'name': 'gemini-3.5-flash-lite', 'rpm': 20, 'context': 128000},],},
     'openai': {'host': 'https://api.openai.com', 'models': [
-        {'name': 'gpt-5.4-mini', 'rpm': 30, 'context': 64000},
-        {'name': 'gpt-5.4', 'rpm': 20, 'context': 64000},
-        {'name': 'gpt-5.5', 'rpm': 15, 'context': 64000},
-        {'name': 'o3-mini', 'rpm': 15, 'context': 64000},],},
+        {'name': 'gpt-6-luna', 'rpm': 20, 'context': 128000},
+        {'name': 'gpt-6.1-terra', 'rpm': 15, 'context': 128000},
+        {'name': 'gpt-6.2-sol', 'rpm': 10, 'context': 128000},
+        {'name': 'gpt-6.3-astra', 'rpm': 6, 'context': 128000},
+        {'name': 'gpt-5.4-mini', 'rpm': 20, 'context': 128000},
+        {'name': 'gpt-5.4', 'rpm': 10, 'context': 128000},],},
     'deepseek': {'host': 'https://api.deepseek.com', 'models': [
-        {'name': 'deepseek-flash', 'rpm': 30, 'context': 64000},
-        {'name': 'deepseek-v4-pro', 'rpm': 15, 'context': 64000},
-        {'name': 'deepseek-v4', 'rpm': 15, 'context': 64000},],},
+        {'name': 'deepseek-flash', 'rpm': 20, 'context': 128000},
+        {'name': 'deepseek-v4-pro', 'rpm': 10, 'context': 128000},],},
     'anthropic': {'host': 'https://api.anthropic.com', 'models': [
-        {'name': 'claude-haiku-5-5', 'rpm': 30, 'context': 64000},
-        {'name': 'claude-sonnet-5-5', 'rpm': 20, 'context': 64000},
-        {'name': 'claude-opus-5-5', 'rpm': 10, 'context': 64000},],},
+        {'name': 'claude-haiku-5-5', 'rpm': 20, 'context': 128000},
+        {'name': 'claude-sonnet-5-6', 'rpm': 15, 'context': 128000},
+        {'name': 'claude-opus-5-6', 'rpm': 8, 'context': 128000},
+        {'name': 'claude-fable-5-2', 'rpm': 6, 'context': 128000},],},
     'xai': {'host': 'https://api.x.ai', 'models': [
-        {'name': 'grok-4.7', 'rpm': 20, 'context': 64000},
-        {'name': 'grok-4.3', 'rpm': 30, 'context': 64000},
-        {'name': 'grok-beta', 'rpm': 20, 'context': 64000},],},
+        {'name': 'grok-4.3', 'rpm': 20, 'context': 128000},
+        {'name': 'grok-4.20', 'rpm': 15, 'context': 128000},
+        {'name': 'grok-4.5', 'rpm': 12, 'context': 128000},
+        {'name': 'grok-4.7', 'rpm': 10, 'context': 128000},],},
     'mistral': {'host': 'https://api.mistral.ai', 'models': [
-        {'name': 'mistral-small-latest', 'rpm': 30, 'context': 32000},
-        {'name': 'mistral-large-latest', 'rpm': 15, 'context': 64000},
-        {'name': 'codestral-latest', 'rpm': 20, 'context': 64000},
-        {'name': 'ministral-8b-latest', 'rpm': 30, 'context': 32000},],},
+        {'name': 'mistral-small-latest', 'rpm': 20, 'context': 64000},
+        {'name': 'mistral-5-nano', 'rpm': 20, 'context': 64000},
+        {'name': 'mistral-5-flash', 'rpm': 15, 'context': 64000},
+        {'name': 'mistral-large-latest', 'rpm': 10, 'context': 128000},
+        {'name': 'ministral-14b-latest', 'rpm': 20, 'context': 64000},
+        {'name': 'ministral-8b-latest', 'rpm': 20, 'context': 64000},],},
     'groq': {'host': 'https://api.groq.com', 'models': [
-        {'name': 'llama-3.3-70b-versatile', 'rpm': 30, 'context': 32000},
-        {'name': 'llama-3.1-8b-instant', 'rpm': 30, 'context': 32000},
-        {'name': 'deepseek-r1-distill-llama-70b', 'rpm': 20, 'context': 32000},
-        {'name': 'mixtral-8x7b-32768', 'rpm': 30, 'context': 32000},],},
+        {'name': 'openai/gpt-oss-20b', 'rpm': 20, 'context': 64000},
+        {'name': 'openai/gpt-oss-120b', 'rpm': 15, 'context': 64000},
+        {'name': 'qwen/qwen3.8-27b', 'rpm': 15, 'context': 64000},
+        {'name': 'llama-3.1-8b-instant', 'rpm': 20, 'context': 64000},
+        {'name': 'llama-3.3-70b-versatile', 'rpm': 15, 'context': 64000},],},
     'perplexity': {'host': 'https://api.perplexity.ai', 'models': [
-        {'name': 'sonar', 'rpm': 20, 'context': 32000},
-        {'name': 'sonar-pro', 'rpm': 15, 'context': 64000},
-        {'name': 'sonar-reasoning', 'rpm': 15, 'context': 32000},],},
+        {'name': 'perplexity/sonar', 'rpm': 15, 'context': 64000},
+        {'name': 'perplexity/hydra-1-flash', 'rpm': 15, 'context': 64000},
+        {'name': 'perplexity/glm-5.3', 'rpm': 10, 'context': 64000},
+        {'name': 'perplexity/kimi-k3', 'rpm': 10, 'context': 64000},
+        {'name': 'perplexity/auto', 'rpm': 10, 'context': 64000},],},
     'alibaba': {'host': 'https://dashscope.aliyuncs.com', 'models': [
-        {'name': 'qwen3.5-flash', 'rpm': 30, 'context': 64000},
-        {'name': 'qwen-plus', 'rpm': 25, 'context': 64000},
-        {'name': 'qwen-turbo', 'rpm': 30, 'context': 64000},
-        {'name': 'qwen-max', 'rpm': 15, 'context': 32000},],},
+        {'name': 'qwen3.8-flash', 'rpm': 20, 'context': 128000},
+        {'name': 'qwen-flash', 'rpm': 20, 'context': 128000},
+        {'name': 'qwen3.7-plus', 'rpm': 15, 'context': 128000},
+        {'name': 'qwen-plus', 'rpm': 15, 'context': 128000},
+        {'name': 'qwen3.8-max', 'rpm': 10, 'context': 128000},
+        {'name': 'qwen-max', 'rpm': 10, 'context': 24000},
+        {'name': 'qwen-long', 'rpm': 10, 'context': 256000},],},
 }
 
 class SimpleAiProvider:
@@ -155,7 +169,7 @@ class SimpleAiProvider:
         elif name == 'groq':
             return self._groq_chat(message)
         elif name == 'perplexity':
-            ret = self._perplexity_chat(message)
+            return self._perplexity_chat(message)
         elif name == "alibaba":
             return self._alibaba_chat(message)
         elif name == "atlascloud":
@@ -274,10 +288,10 @@ class SimpleAiProvider:
     def _groq_chat(self, message):
         return self._openai_chat(message, path='openai/v1/chat/completions')
     
-    #perplexity的chat接口
+    #perplexity的chat接口（旧版 /chat/completions 已于2026-09退役，迁移至 Orchestrator API）
     def _perplexity_chat(self, message):
         extra_headers = {'X-Pplx-Integration': 'kindleear'} if 'api.perplexity.ai' in (self.apiHost or '').lower() else None
-        return self._openai_chat(message, path='chat/completions', extra_headers=extra_headers)
+        return self._openai_chat(message, path='orchestrator/v1/chat/completions', extra_headers=extra_headers)
 
     #通义千问
     def _alibaba_chat(self, message):

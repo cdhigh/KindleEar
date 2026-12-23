@@ -23,23 +23,19 @@ URL 中 `:` 转义为 `__`（如 `/tts/custom__12`）。
 
 ## 2. 翻译引擎（lib/ebook_translator/）
 
-按 recipe（BookedRecipe.translator JSON）配置，`html_translator.py` 做 HTML 分段翻译并还原排版（双语对照）。
+按 recipe（BookedRecipe.translator JSON）配置，`html_translator.py` 做 HTML 分段翻译并还原排版（双语对照）。所有引擎统一使用单个 `api_key`（不再支持多行 `api_keys` 列表，旧配置通过 `normalize_translator_params()` 自动兼容）。
 
-内置引擎（engines/，基类 `base.py`）：
+内置引擎（`engines/`，基类 `base.py`）：
 | 类 | 服务 | 备注 |
 |---|---|---|
-| GoogleFreeTranslate | Google 网页免费接口 | |
-| GoogleBasicTranslate | Google API（ADC/Advanced 计费版） | GAE 可用 |
-| GeminiPro | Google Gemini | 经 simple_ai_provider |
-| ChatgptTranslate | OpenAI 兼容 | |
-| AzureChatgptTranslate | Azure OpenAI | |
+| MicrosoftEdgeTranslate | Edge 免费接口 | 无需 key |
+| GoogleFreeTranslate | Google 网页免费接口 | 无需 key |
+| AiTranslate（`engines/ai.py`） | 统一 AI 翻译引擎 | 动态同步 `simple_ai_provider.AI_LIST` 全部服务商与模型列表，支持下拉选择模型与自定义模型/Endpoint；兼容旧引擎名 `ChatGPT`/`ChatGPT(Azure)`/`GeminiPro` |
 | DeeplTranslate / Pro / Free | DeepL | |
 | YoudaoTranslate | 有道 | |
 | BaiduTranslate | 百度 | |
-| MicrosoftEdgeTranslate | Edge 免费接口 | 无需 key |
-| CustomTranslate | 自定义 API（JSON 模板） | 用户自填 |
 
-**接入新引擎**：在 `engines/` 加类继承 base（实现翻译方法与语言表），在 `engines/__init__.py` 注册；前端配置页模板 `templates/book_translator.html` + `view/translator.py` 路由一般需同步。`/translator/<recipeId>/test` AJAX 可测试。
+**接入新引擎**：AI 服务商/模型直接修改 `lib/simple_ai_provider.py::AI_LIST` 即同时生效于 AI 摘要与双语翻译；传统翻译引擎在 `engines/` 加类继承 `Base` 并在 `engines/__init__.py` 注册。前端配置页模板 `templates/book_translator.html` + `view/translator.py`；`/translator/test/<recipeId>` AJAX 可测试。
 
 ## 3. TTS 引擎（lib/ebook_tts/）
 

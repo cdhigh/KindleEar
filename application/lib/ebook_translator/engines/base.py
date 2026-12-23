@@ -6,13 +6,17 @@ from urlopener import UrlOpener
 class Base:
     name = None
     alias = None
+    is_ai = False
+    models = []
+    supports_batch = False
+    batch_max_items = 10
+    batch_max_chars = 3000
     lang_codes = {}
     endpoint = None
     need_api_key = True
     default_api_host = ''
-    api_key_hint = _('API Keys')
+    api_key_hint = _('API Key')
     api_key_pattern = r'^[^\s]+$'
-    api_key_errors = ['401']
     separator = '\n\n'
     placeholder = ('{{{{id_{}}}}}', r'({{\s*)+id\s*_\s*{}\s*(\s*}})+')
     using_tip = None
@@ -71,18 +75,30 @@ class Base:
                 break
         else:
             self.target_code = 'en'
-            self.target_lang = 'en'
+            self.target_lang = 'English'
 
-    @classmethod
-    def get_iso639_target_code(cls, lang):
-        return lang_as_iso639_1(cls.get_target_code(lang))
+    @staticmethod
+    def _extract_api_key(config):
+        if not config:
+            return ''
+        key = config.get('api_key', '')
+        if key:
+            return str(key).strip()
+        # 兼容旧版本数据库中以列表保存的 api_keys，仅取首个非空值
+        old_keys = config.get('api_keys')
+        if isinstance(old_keys, list):
+            for item in old_keys:
+                if item and str(item).strip():
+                    return str(item).strip()
+        elif isinstance(old_keys, str):
+            return old_keys.strip()
+        return ''
 
     def set_config(self, config=None):
         self.config = config or {}
-        self.api_keys = self.config.get('api_keys', [])[:]
-        self.api_host = self.config.get('api_host', self.default_api_host)
-        self.bad_api_keys = []
-        self.api_key = self._get_api_key()
+        self.api_key = self._extract_api_key(self.config) if self.need_api_key else ''
+        self.api_host = self.config.get('api_host', '') or self.default_api_host
+        self.model = self.config.get('model', '')
 
         concurrency_limit = self.config.get('concurrency_limit')
         if concurrency_limit is not None:
@@ -104,30 +120,6 @@ class Base:
     def api_key_error_message(cls):
         return _('A correct key format "{}" is required.') \
             .format(cls.api_key_hint)
-
-    @classmethod
-    def is_chatgpt(cls):
-        return 'chatgpt' in cls.__name__.lower()
-
-    @classmethod
-    def is_custom(cls):
-        return cls.__name__ == 'CustomTranslate'
-
-    def change_api_key(self):
-        """Change the API key if the previous one cannot be used."""
-        if self.api_keys and self.api_key not in self.bad_api_keys:
-            self.bad_api_keys.append(self.api_key)
-            self.api_key = self._get_api_key()
-            if self.api_key is not None:
-                return True
-        return False
-
-    def need_change_api_key(self, error_message):
-        if self.need_api_key and self.api_keys:
-            for error in self.api_key_errors:
-                if error in error_message:
-                    return True
-        return False
 
     def set_search_paths(self, paths):
         self.search_paths = paths
@@ -182,14 +174,8 @@ class Base:
     def _is_auto_lang(self):
         return self._get_source_code() in ('auto', '')
 
-    def _get_api_key(self):
-        if self.need_api_key and self.api_keys:
-            return self.api_keys.pop(0).strip()
-        return None
-
     def get_result(self, url, data=None, headers=None, method='GET',
                    stream=False, silence=False, callback=None):
-        result = ''
         br = UrlOpener(headers=headers, timeout=self.request_timeout)
         resp = br.open(url, data=data, method=method, stream=stream)
         if resp.status_code == 200:
@@ -214,4 +200,10 @@ class Base:
         return None
 
     def translate(self, text):
+        raise NotImplementedError()
+
+    def translate_with_context(self, text, context=None):
+        return self.translate(text)
+
+    def translate_batch(self, texts, context=None):
         raise NotImplementedError()

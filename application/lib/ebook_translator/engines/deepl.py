@@ -8,6 +8,9 @@ from .languages import deepl
 class DeeplTranslate(Base):
     name = 'DeepL'
     alias = 'DeepL'
+    supports_batch = True
+    batch_max_items = 25
+    batch_max_chars = 4000
     lang_codes = Base.load_lang_codes(deepl)
     default_api_host = 'https://api-free.deepl.com'
     endpoint = {
@@ -32,6 +35,19 @@ class DeeplTranslate(Base):
 
         return _('{} total, {} used, {} left').format(total, used, left)
 
+    @staticmethod
+    def _build_deepl_context(context):
+        if not context:
+            return ''
+        parts = []
+        title = (context.get('title') or '').strip()
+        if title:
+            parts.append(title[:200])
+        for orig, _trans in (context.get('history') or [])[-2:]:
+            if orig and orig.strip():
+                parts.append(orig.strip()[:300])
+        return '\n'.join(parts)
+
     def translate(self, text):
         headers = {'Authorization': 'DeepL-Auth-Key %s' % self.api_key}
 
@@ -46,6 +62,40 @@ class DeeplTranslate(Base):
         endpoint = urljoin(self.api_host or self.default_api_host, self.endpoint.get('translate'))
         return self.get_result(endpoint, data, headers, method='POST',
             callback=lambda r: json.loads(r)['translations'][0]['text'])
+
+    def translate_with_context(self, text, context=None):
+        ctx_str = self._build_deepl_context(context)
+        if not ctx_str:
+            return self.translate(text)
+        res = self.translate_batch([text], context=context)
+        return res.get(0, '')
+
+    def translate_batch(self, texts, context=None):
+        if not texts:
+            return {}
+        headers = {
+            'Authorization': 'DeepL-Auth-Key %s' % self.api_key,
+            'Content-Type': 'application/json',
+        }
+        payload = {
+            'text': list(texts),
+            'target_lang': self._get_target_code(),
+        }
+        if not self._is_auto_lang():
+            payload['source_lang'] = self._get_source_code()
+        ctx_str = self._build_deepl_context(context)
+        if ctx_str:
+            payload['context'] = ctx_str
+
+        def _parse_batch(resp_text):
+            items = json.loads(resp_text).get('translations', [])
+            if not isinstance(items, list) or len(items) != len(texts):
+                return {}
+            return {i: items[i]['text'] for i in range(len(texts))}
+
+        endpoint = urljoin(self.api_host or self.default_api_host, self.endpoint.get('translate'))
+        return self.get_result(endpoint, json.dumps(payload), headers, method='POST',
+            callback=_parse_batch)
 
 
 class DeeplProTranslate(DeeplTranslate):
