@@ -491,12 +491,20 @@ class SubscribeTestCase(BaseTestCase):
         edge = MicrosoftEdgeTranslate({'src_lang': 'en', 'dst_lang': 'zh-Hans'})
         edge.set_source_code('en')
         edge.set_target_code('zh-Hans')
-        with patch.object(edge, '_get_app_key', return_value='tok'), \
-             patch.object(edge, 'get_result', side_effect=lambda url, data, headers, method, callback: callback(
-                 json.dumps([{'translations': [{'text': '你好'}]}, {'translations': [{'text': '世界'}]}])
-             )) as mock_edge:
+        with patch.object(edge, 'get_result', side_effect=lambda url, data, headers, method, callback: callback(
+            json.dumps([{'translations': [{'text': '你好'}]}, {'translations': [{'text': '世界'}]}])
+        )) as mock_edge:
             self.assertEqual(edge.translate_batch(['Hello', 'World']), {0: '你好', 1: '世界'})
-            self.assertEqual(json.loads(mock_edge.call_args.args[1]), [{'text': 'Hello'}, {'text': 'World'}])
+            self.assertEqual(mock_edge.call_args.args[0],
+                'https://edge.microsoft.com/translate/translatetext?to=zh-Hans&from=en')
+            self.assertEqual(json.loads(mock_edge.call_args.args[1]), ['Hello', 'World'])
+
+            #自动检测源语种时不能传递 from 参数
+            edge.set_source_code('')
+            self.assertEqual(edge.translate('Hello'), '你好')
+            self.assertEqual(mock_edge.call_args.args[0],
+                'https://edge.microsoft.com/translate/translatetext?to=zh-Hans')
+            self.assertEqual(json.loads(mock_edge.call_args.args[1]), ['Hello'])
 
         dl = DeeplTranslate({'api_key': 'dl-key'})
         dl.set_source_code('EN')
